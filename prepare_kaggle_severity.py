@@ -10,6 +10,7 @@ import os
 import shutil
 import argparse
 from pathlib import Path
+from typing import Optional
 import random
 
 random.seed(42)
@@ -35,14 +36,14 @@ SEVERITY_MAP = {
 
 IMG_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 
-def normalize_severity(name: str) -> str | None:
+def normalize_severity(name: str) -> Optional[str]:
     name = name.lower().strip()
     for key, val in SEVERITY_MAP.items():
         if key in name:
             return "moderate" if val == "medium" else val
     return None
 
-def collect_images(raw_dir: Path) -> dict[str, list[Path]]:
+def collect_images(raw_dir: Path) -> dict:
     """Walk all subdirs and collect images by severity label."""
     buckets: dict[str, list[Path]] = {"minor": [], "moderate": [], "severe": []}
 
