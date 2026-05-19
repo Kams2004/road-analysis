@@ -17,7 +17,7 @@ echo "=== [1/5] Installing dependencies ==="
 python3 -m venv "$VENV" --system-site-packages 2>/dev/null || true
 "$VENV/bin/pip" install -q --upgrade pip
 "$VENV/bin/pip" install -q -r "$PROJECT_DIR/requirements.txt"
-"$VENV/bin/pip" install -q kaggle
+"$VENV/bin/pip" install -q kaggle>=1.6.0
 
 echo "=== [2/5] Setting up Kaggle credentials ==="
 mkdir -p ~/.config/kaggle
