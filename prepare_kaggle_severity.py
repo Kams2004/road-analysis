@@ -10,7 +10,7 @@ import os
 import shutil
 import argparse
 from pathlib import Path
-from typing import Optional
+from typing import Optional, List, Dict
 import random
 
 random.seed(42)
@@ -43,7 +43,7 @@ def normalize_severity(name: str) -> Optional[str]:
             return "moderate" if val == "medium" else val
     return None
 
-def collect_images(raw_dir: Path) -> dict:
+def collect_images(raw_dir: Path) -> Dict[str, List[Path]]:
     """Walk all subdirs and collect images by severity label."""
     buckets: dict[str, list[Path]] = {"minor": [], "moderate": [], "severe": []}
 
@@ -59,7 +59,7 @@ def collect_images(raw_dir: Path) -> dict:
 
     return buckets
 
-def copy_split(images: list[Path], out_dir: Path, label: str):
+def copy_split(images: List[Path], out_dir: Path, label: str):
     random.shuffle(images)
     split_idx = int(len(images) * SPLIT)
     splits = {"train": images[:split_idx], "valid": images[split_idx:]}

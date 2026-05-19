@@ -35,19 +35,31 @@ echo "=== [3/5] Downloading datasets from Kaggle ==="
 mkdir -p "$RAW_DIR"
 
 # Dataset 1: Pothole Severity Classification (~2GB)
-echo "Downloading gracehephzibahm/pothole-severity-classification..."
-"$KAGGLE" datasets download -d gracehephzibahm/pothole-severity-classification \
-    -p "$RAW_DIR/severity_cls" --unzip
+if [ ! -d "$RAW_DIR/severity_cls" ] || [ -z "$(ls -A $RAW_DIR/severity_cls 2>/dev/null)" ]; then
+    echo "Downloading gracehephzibahm/pothole-severity-classification..."
+    "$KAGGLE" datasets download -d gracehephzibahm/pothole-severity-classification \
+        -p "$RAW_DIR/severity_cls" --unzip
+else
+    echo "severity_cls already downloaded, skipping."
+fi
 
 # Dataset 2: IIT Goa Pothole Detection & Classification (~1.2GB)
-echo "Downloading srajanchourasia/pothole-dataset..."
-"$KAGGLE" datasets download -d srajanchourasia/pothole-dataset \
-    -p "$RAW_DIR/iit_goa" --unzip
+if [ ! -d "$RAW_DIR/iit_goa" ] || [ -z "$(ls -A $RAW_DIR/iit_goa 2>/dev/null)" ]; then
+    echo "Downloading srajanchourasia/pothole-dataset..."
+    "$KAGGLE" datasets download -d srajanchourasia/pothole-dataset \
+        -p "$RAW_DIR/iit_goa" --unzip
+else
+    echo "iit_goa already downloaded, skipping."
+fi
 
 # Dataset 3: Annotated Potholes with Severity Levels
-echo "Downloading idanbaru/annotated-potholes-with-severity-levels..."
-"$KAGGLE" datasets download -d idanbaru/annotated-potholes-with-severity-levels \
-    -p "$RAW_DIR/annotated_severity" --unzip
+if [ ! -d "$RAW_DIR/annotated_severity" ] || [ -z "$(ls -A $RAW_DIR/annotated_severity 2>/dev/null)" ]; then
+    echo "Downloading idanbaru/annotated-potholes-with-severity-levels..."
+    "$KAGGLE" datasets download -d idanbaru/annotated-potholes-with-severity-levels \
+        -p "$RAW_DIR/annotated_severity" --unzip
+else
+    echo "annotated_severity already downloaded, skipping."
+fi
 
 echo "=== [4/5] Preparing classification dataset ==="
 "$PYTHON" "$PROJECT_DIR/prepare_kaggle_severity.py" \
