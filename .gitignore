@@ -12,7 +12,7 @@ detected_*.jpg
 detected_*.jpeg
 output_*.mp4
 
-# Datasets (upload separately to server)
+# Datasets (download on server via setup_server.sh)
 train/
 valid/
 test/
@@ -23,9 +23,15 @@ new_traffic_signs_raw/
 detections_crops/
 runs/
 detection signe project /
+pothole_severity_raw/
+pothole_severity/
+
+# Kaggle credentials (never commit)
+kaggle.json
 
 # Environment variables
 .env
+*.env
 
 # Cache
 *.cache

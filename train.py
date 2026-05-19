@@ -1,5 +1,6 @@
 from ultralytics import YOLO
 import torch
+from email_notifier import TrainingNotifier
 
 def train_pothole_detector():
     """Train YOLOv8 model for pothole detection with optimized settings"""
@@ -8,13 +9,18 @@ def train_pothole_detector():
     device = 'cuda' if torch.cuda.is_available() else 'cpu'
     print(f"Training on: {device}")
     
-    # Load YOLOv8 model (optimized for CPU training)
-    model = YOLO('yolov8n.pt')  # Nano model for CPU training
-    
-    # Train with CPU-optimized hyperparameters
+    total_epochs = 50
+    notifier = TrainingNotifier("Pothole Detector", total_epochs)
+    notifier.on_train_start()
+
+    model = YOLO('yolov8n.pt')
+
+    model.add_callback("on_train_epoch_end",
+        lambda trainer: notifier.on_epoch_end(trainer.epoch + 1))
+
     results = model.train(
         data='data.yaml',
-        epochs=50,               # Reduced for CPU
+        epochs=total_epochs,     # Reduced for CPU
         imgsz=416,               # Smaller image size for CPU
         batch=4,                 # Small batch for 16GB RAM
         patience=15,
@@ -59,7 +65,8 @@ def train_pothole_detector():
     print("\n=== Training Complete ===")
     print(f"Best model saved at: {model.trainer.best}")
     print(f"Results saved at: {model.trainer.save_dir}")
-    
+
+    notifier.on_train_end(str(model.trainer.best))
     return results
 
 if __name__ == "__main__":

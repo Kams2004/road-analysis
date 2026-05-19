@@ -1,15 +1,23 @@
 from ultralytics import YOLO
 import torch
+from email_notifier import TrainingNotifier
 
 def train_traffic_signs():
     device = 'cuda' if torch.cuda.is_available() else 'cpu'
     print(f"Training on: {device}")
 
+    total_epochs = 80
+    notifier = TrainingNotifier("Traffic Sign Detector", total_epochs)
+    notifier.on_train_start()
+
     model = YOLO('yolov8n.pt')
+
+    model.add_callback("on_train_epoch_end",
+        lambda trainer: notifier.on_epoch_end(trainer.epoch + 1))
 
     results = model.train(
         data='traffic_signs_augmented/data.yaml',
-        epochs=80,               # More epochs for better generalization
+        epochs=total_epochs,               # More epochs for better generalization
         imgsz=640,               # Larger size — signs are small objects
         batch=4,
         patience=20,
@@ -43,6 +51,7 @@ def train_traffic_signs():
     )
 
     print(f"\nBest model: {model.trainer.best}")
+    notifier.on_train_end(str(model.trainer.best))
     return results
 
 if __name__ == "__main__":
