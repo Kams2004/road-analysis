@@ -1,0 +1,160 @@
+# VIASafe traffic-sign taxonomy - single source of truth for sign codes, names and dataset mappings.
+#
+# - `signs`: every VIASafe sign code with FR/EN names and a family. The classifier's class names ARE these codes.
+# - `mappings`: how each source labels map to codes (null = ignored). Only codes that receive training crops
+#   become classifier classes.
+#
+# Adding a Cameroon-specific sign later (e.g. "no_motorcycle_taxis"):
+#   1. add the code under `signs` (fr / en / family) and bump `version`;
+#   2. put >= 20 crops (cut like the API: box + 15 % padding) in work/data/local_crops/<folder>/ and map
+#      `<folder>: <code>` under mappings.local;
+#   3. ./run.sh reset build_crops --purge && ./run.sh all   (the detector is NOT retrained: a new sign is still a
+#      traffic_sign for stage 1; only build_crops / train_classifier / evaluate_calibrate / package re-run).
+version: "1.0.0"
+
+families:
+  regulatory_prohibitory: {fr: "Interdiction / restriction", en: "Prohibitory / restriction"}
+  regulatory_mandatory: {fr: "Obligation", en: "Mandatory"}
+  warning: {fr: "Danger", en: "Warning"}
+  priority: {fr: "Priorite / intersection", en: "Priority"}
+  information: {fr: "Indication", en: "Information"}
+  traffic_light: {fr: "Feux tricolores", en: "Traffic light"}
+  other: {fr: "Panneau non identifie", en: "Unidentified sign"}
+  background: {fr: "Pas un panneau", en: "Not a sign"}
+
+signs:
+  # --- regulatory, prohibitory (GTSRB)
+  speed_limit_20: {fr: "Vitesse limitee a 20 km/h", en: "Speed limit 20 km/h", family: regulatory_prohibitory}
+  speed_limit_30: {fr: "Vitesse limitee a 30 km/h", en: "Speed limit 30 km/h", family: regulatory_prohibitory}
+  speed_limit_40: {fr: "Vitesse limitee a 40 km/h", en: "Speed limit 40 km/h", family: regulatory_prohibitory}
+  speed_limit_50: {fr: "Vitesse limitee a 50 km/h", en: "Speed limit 50 km/h", family: regulatory_prohibitory}
+  speed_limit_60: {fr: "Vitesse limitee a 60 km/h", en: "Speed limit 60 km/h", family: regulatory_prohibitory}
+  speed_limit_70: {fr: "Vitesse limitee a 70 km/h", en: "Speed limit 70 km/h", family: regulatory_prohibitory}
+  speed_limit_80: {fr: "Vitesse limitee a 80 km/h", en: "Speed limit 80 km/h", family: regulatory_prohibitory}
+  speed_limit_100: {fr: "Vitesse limitee a 100 km/h", en: "Speed limit 100 km/h", family: regulatory_prohibitory}
+  speed_limit_120: {fr: "Vitesse limitee a 120 km/h", en: "Speed limit 120 km/h", family: regulatory_prohibitory}
+  speed_limit_unknown: {fr: "Limitation de vitesse (valeur inconnue)", en: "Speed limit (unknown value)", family: regulatory_prohibitory}
+  end_speed_limit_80: {fr: "Fin de limitation a 80 km/h", en: "End of speed limit 80 km/h", family: regulatory_prohibitory}
+  no_overtaking: {fr: "Interdiction de depasser", en: "No overtaking", family: regulatory_prohibitory}
+  no_overtaking_trucks: {fr: "Interdiction de depasser pour les poids lourds", en: "No overtaking by trucks > 3.5 t", family: regulatory_prohibitory}
+  no_vehicles: {fr: "Circulation interdite a tout vehicule", en: "No vehicles", family: regulatory_prohibitory}
+  no_trucks: {fr: "Acces interdit aux poids lourds", en: "No trucks > 3.5 t", family: regulatory_prohibitory}
+  no_entry: {fr: "Sens interdit", en: "No entry", family: regulatory_prohibitory}
+  end_all_restrictions: {fr: "Fin de toutes les interdictions", en: "End of all restrictions", family: regulatory_prohibitory}
+  end_no_overtaking: {fr: "Fin d'interdiction de depasser", en: "End of no overtaking", family: regulatory_prohibitory}
+  end_no_overtaking_trucks: {fr: "Fin d'interdiction de depasser pour les poids lourds", en: "End of no overtaking by trucks", family: regulatory_prohibitory}
+  # --- priority
+  right_of_way_next_intersection: {fr: "Priorite a la prochaine intersection", en: "Right of way at the next intersection", family: priority}
+  priority_road: {fr: "Route prioritaire", en: "Priority road", family: priority}
+  give_way: {fr: "Cedez le passage", en: "Give way", family: priority}
+  stop: {fr: "Stop", en: "Stop", family: priority}
+  # --- warning
+  general_caution: {fr: "Autres dangers", en: "General caution", family: warning}
+  curve_left: {fr: "Virage a gauche", en: "Dangerous curve to the left", family: warning}
+  curve_right: {fr: "Virage a droite", en: "Dangerous curve to the right", family: warning}
+  double_curve: {fr: "Succession de virages", en: "Double curve", family: warning}
+  hairpin_curve_left: {fr: "Virage en epingle a gauche", en: "Hairpin curve to the left", family: warning}
+  bumpy_road: {fr: "Chaussee deformee", en: "Bumpy road", family: warning}
+  slippery_road: {fr: "Chaussee glissante", en: "Slippery road", family: warning}
+  road_narrows_right: {fr: "Chaussee retrecie par la droite", en: "Road narrows on the right", family: warning}
+  road_works: {fr: "Travaux", en: "Road works", family: warning}
+  traffic_signals: {fr: "Feux tricolores (annonce)", en: "Traffic signals ahead", family: warning}
+  pedestrians: {fr: "Passage pour pietons (danger)", en: "Pedestrians", family: warning}
+  children_crossing: {fr: "Endroit frequente par des enfants", en: "Children crossing", family: warning}
+  bicycles_crossing: {fr: "Debouche de cyclistes", en: "Bicycles crossing", family: warning}
+  ice_snow: {fr: "Risque de verglas / neige", en: "Beware of ice / snow", family: warning}
+  wild_animals: {fr: "Passage d'animaux sauvages", en: "Wild animals crossing", family: warning}
+  # --- regulatory, mandatory
+  turn_right_ahead: {fr: "Obligation de tourner a droite", en: "Turn right ahead", family: regulatory_mandatory}
+  turn_left_ahead: {fr: "Obligation de tourner a gauche", en: "Turn left ahead", family: regulatory_mandatory}
+  ahead_only: {fr: "Obligation d'aller tout droit", en: "Ahead only", family: regulatory_mandatory}
+  go_straight_or_right: {fr: "Tout droit ou a droite", en: "Go straight or right", family: regulatory_mandatory}
+  go_straight_or_left: {fr: "Tout droit ou a gauche", en: "Go straight or left", family: regulatory_mandatory}
+  keep_right: {fr: "Contournement obligatoire par la droite", en: "Keep right", family: regulatory_mandatory}
+  keep_left: {fr: "Contournement obligatoire par la gauche", en: "Keep left", family: regulatory_mandatory}
+  roundabout: {fr: "Carrefour a sens giratoire", en: "Roundabout mandatory", family: regulatory_mandatory}
+  # --- information
+  pedestrian_crossing: {fr: "Passage pour pietons (indication)", en: "Pedestrian crossing", family: information}
+  # --- special classes
+  traffic_light: {fr: "Feu tricolore", en: "Traffic light", family: traffic_light}
+  unknown_sign: {fr: "Panneau non identifie", en: "Unidentified sign", family: other}
+  not_a_sign: {fr: "Pas un panneau (personne, moto, plaque, arbre, ...)", en: "Not a sign (person, motorcycle, plate, tree, ...)", family: background}
+
+detector_classes: [traffic_sign, traffic_light]   # order = YOLO class ids 0, 1
+
+special:
+  unknown: unknown_sign      # fallback code when the classifier is not confident
+  reject: not_a_sign         # classifier says "not a sign" with high confidence -> auto_reject
+  traffic_light: traffic_light
+
+mappings:
+  # Open Images display name -> detector class
+  openimages_detector: {"Traffic sign": traffic_sign, "Stop sign": traffic_sign, "Traffic light": traffic_light}
+  # Open Images display name -> classifier code for crops of GT boxes
+  openimages_classifier: {"Traffic sign": unknown_sign, "Stop sign": stop, "Traffic light": traffic_light}
+  # GTSRB ClassId -> code (all 43 classes)
+  gtsrb:
+    0: speed_limit_20
+    1: speed_limit_30
+    2: speed_limit_50
+    3: speed_limit_60
+    4: speed_limit_70
+    5: speed_limit_80
+    6: end_speed_limit_80
+    7: speed_limit_100
+    8: speed_limit_120
+    9: no_overtaking
+    10: no_overtaking_trucks
+    11: right_of_way_next_intersection
+    12: priority_road
+    13: give_way
+    14: stop
+    15: no_vehicles
+    16: no_trucks
+    17: no_entry
+    18: general_caution
+    19: curve_left
+    20: curve_right
+    21: double_curve
+    22: bumpy_road
+    23: slippery_road
+    24: road_narrows_right
+    25: road_works
+    26: traffic_signals
+    27: pedestrians
+    28: children_crossing
+    29: bicycles_crossing
+    30: ice_snow
+    31: wild_animals
+    32: end_all_restrictions
+    33: turn_right_ahead
+    34: turn_left_ahead
+    35: ahead_only
+    36: go_straight_or_right
+    37: go_straight_or_left
+    38: keep_right
+    39: keep_left
+    40: roundabout
+    41: end_no_overtaking
+    42: end_no_overtaking_trucks
+  # DFG (Slovenian catalogue codes) -> code. Deliberately minimal: only codes whose meaning is certain.
+  # TO VERIFY against the DFG category-info archive before enabling DFG; everything else follows sources.dfg.unmapped.
+  dfg:
+    "II-1": give_way
+    "II-2": stop
+    "II-30-30": speed_limit_30
+    "II-30-40": speed_limit_40
+    "II-30-50": speed_limit_50
+    "II-30-60": speed_limit_60
+    "II-30-70": speed_limit_70
+  # local crop folder -> code (null = ignored)
+  local:
+    crosswalk: pedestrian_crossing
+    stop: stop
+    speedlimit: speed_limit_unknown      # excluded unless sources.local_crops.include_speed_limit_unknown
+    speed_limit_22: null                 # 2 images, not a real limit
+    traffic_light: traffic_light
+    trafficlight: traffic_light          # merged with traffic_light
+    left_hairpin_curve: hairpin_curve_left   # 5 images -> excluded by min_count until more are collected
+    pothole: null                        # not a sign (pothole project)
+    speed_bump: null                     # road-surface object, not a sign

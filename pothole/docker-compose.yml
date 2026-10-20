@@ -1,0 +1,40 @@
+# Used through ./run.sh, which always passes the dedicated project name:  docker compose -p viasafe-pothole-train ...
+# Never run plain `docker compose down` / `--remove-orphans` from elsewhere; this file only defines the training
+# container (viasafe-pothole-train), its own network (viasafe-pothole-train-net), no ports, no host networking.
+# Format 2.4 keeps cpus / mem_limit / memswap_limit / oom_score_adj working with docker-compose v1 and v2.
+version: "2.4"
+services:
+  pothole:
+    build: .
+    image: viasafe-pothole-train:latest
+    container_name: viasafe-pothole-train
+    command: ["status"]
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    init: true
+    restart: "no"
+    cpus: ${CPUS:-6}
+    cpu_shares: 256            # lower CPU weight than every default (1024) container
+    mem_limit: ${MEM:-12g}
+    memswap_limit: ${MEM:-12g} # == mem_limit -> the container can never use swap
+    oom_score_adj: 1000        # if the host runs out of memory the kernel kills THIS container first
+    shm_size: ${SHM:-2g}       # dataloader workers; counted inside mem_limit
+    pids_limit: 2048
+    env_file: [.env]           # pothole/.env only (SMTP_* / NOTIFY_TO / KAGGLE_*)
+    environment:
+      POTHOLE_WORK_DIR: /work
+      OMP_NUM_THREADS: "${CPUS:-6}"
+      MKL_NUM_THREADS: "${CPUS:-6}"
+      KAGGLE_CONFIG_DIR: /project          # optional pothole/kaggle.json (read-only)
+      HOST_MODELS_DIR: "${HOST_WORK_DIR:-./work}/models"
+      HOST_SSH: "${HOST_SSH:-}"
+    volumes:
+      - "${WORK_DIR:-./work}:/work"
+      - ./pothole:/app/pothole:ro
+      - ./config.yaml:/app/config.yaml:ro
+      - ./tests:/app/tests:ro
+      - ./:/project:ro
+    networks: [train]
+
+networks:
+  train:
+    name: viasafe-pothole-train-net

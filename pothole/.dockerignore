@@ -1,0 +1,9 @@
+work
+data
+runs
+models
+.env
+kaggle.json
+predictions
+**/__pycache__
+*.tar.gz

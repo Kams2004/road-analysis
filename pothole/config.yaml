@@ -1,0 +1,141 @@
+# VIASafe pothole detector + crop classifier - training configuration.
+# All relative paths are resolved against `paths.work_dir` (inside Docker: /work, a host volume).
+# Any value can be overridden on the command line:  ./run.sh all --set detector.epochs=60
+
+project: "VIASafe pothole"
+
+paths:
+  work_dir: /work            # overridden by env POTHOLE_WORK_DIR (run.sh sets it)
+  raw_dir: data/raw          # downloads + extracted archives (one sub-folder per source)
+  dataset_dir: data/yolo     # verified YOLO dataset (images/, labels/, data.yaml, manifest.csv, report)
+  crops_dir: data/crops      # classifier dataset (train|val|test / pothole|not_pothole)
+  runs_dir: runs             # ultralytics runs (detector/, classifier/, severity/)
+  models_dir: models         # packaged models + model cards + bundles
+  weights_dir: weights       # base weights (yolov8n.pt, yolov8n-cls.pt) cached here
+  state_file: state/pipeline_state.json
+  log_dir: logs
+
+resources:
+  torch_threads: 6           # == docker --cpus; ultralytics would otherwise use min(8, host_cpus-1)
+  workers: 4                 # dataloader workers (ultralytics)
+  io_workers: 4              # processes for image verification / resizing
+
+preflight:                   # checked before `all` / any stage; aborts (with an e-mail) instead of risking the server
+  enabled: true
+  min_available_ram_gb: 14   # host MemAvailable (read from /proc/meminfo, which shows host values in Docker)
+  min_free_disk_gb: 80       # free space on the work volume
+  max_load_per_cpu: null     # optional: abort if 1-min load / host CPUs is above this (null = only report)
+
+notify:
+  enabled: true
+  subject_prefix: "[VIASafe pothole]"
+  retries: 4
+  backoff_s: 5               # 5, 10, 20, 40 s
+  progress_every_pct: 10     # training progress mails
+  download_milestones: [25, 50, 75, 100]
+  download_min_interval_s: 300   # throttle download progress mails (100 % is always sent)
+
+sources:
+  kaggle_sa:
+    enabled: true
+    type: kaggle
+    dataset: sovitrath/road-pothole-images-for-pothole-detection
+    format: nienaber          # train_df.csv (image_id,num_potholes,x,y,w,h, top-left px) + *Annotation*.txt
+    name: "South Africa road potholes (Nienaber et al.)"
+    license_note: "Kaggle lists CC0: Public Domain; original data by Nienaber, Booysen & Kroon (Stellenbosch, 2015) - cite the paper"
+    group_size: 30            # GoPro frames G00xxxxx: consecutive ids are grouped so near-identical frames never cross splits
+    test_unlabeled_as_negative: false   # 'Test data' images without any annotation are dropped (ambiguous) unless true
+  hrp4k:
+    enabled: true
+    type: http
+    url: https://zenodo.org/api/records/17522874/files/HRP4K.zip/content
+    record_api: https://zenodo.org/api/records/17522874   # used to fetch size + md5 at runtime
+    filename: HRP4K.zip
+    size: 8659158643
+    md5: 07bd59989052db4fe3d7ad4c8ab7ad67
+    format: yolo_dirs         # HRP4K/{train,valid,test}/{images,labels}; empty label = negative image
+    name: "HRP4K (high-resolution perspective-view road images)"
+    license_note: "CC BY 4.0 - attribution required (Zenodo 10.5281/zenodo.17522874)"
+    group_size: 20
+
+download:
+  chunk_mb: 8
+  timeout_s: 60
+  max_retries: 50            # per file, with exponential backoff (capped at 5 min)
+  verify_zip_crc: false      # full CRC test of archives after download (slow on 9 GB; size/md5 checks always run)
+  delete_archives_after_extract: false
+
+convert:
+  max_side: 1280             # resize huge images (3680x2760, 3840x2160) - boxes are normalized so they stay valid
+  jpeg_quality: 92
+  min_image_side: 64
+  min_box_px: 3              # after resize; smaller boxes are dropped
+  box_tolerance: 0.02        # boxes up to 2 % outside the image are clipped, beyond that rejected
+  split: {train: 0.70, val: 0.15, test: 0.15}
+  seed: 42
+  negative_fraction: 0.15    # target share of background images in each split (rest kept as spare negatives for crops)
+  dedup_hamming: 10          # 256-bit dHash (16x16); <= this Hamming distance across all sources = duplicate
+
+detector:
+  base: yolov8n.pt
+  imgsz: 640
+  epochs: 100
+  patience: 20
+  batch: 8
+  optimizer: auto
+  cache: false
+  # dashcam / road augmentations
+  hsv_h: 0.015
+  hsv_s: 0.6
+  hsv_v: 0.4
+  fliplr: 0.5
+  flipud: 0.0
+  degrees: 0.0
+  translate: 0.1
+  scale: 0.5
+  shear: 0.0
+  perspective: 0.0
+  mosaic: 1.0
+  mixup: 0.0
+  close_mosaic: 10
+
+crops:
+  pad_ratio: 0.15            # padding = ratio * box w/h per side, clipped, no squaring/resizing - identical to the
+                             # API's crop_box; written to the classifier card as crop_pad_ratio
+  max_side: 448              # very large crops are shrunk for storage only (aspect kept; classifier resizes anyway)
+  min_crop_px: 8
+  hard_negative_conf: 0.05   # detector conf for mining false positives
+  hard_negative_iou: 0.1     # predicted box with IoU < this vs every GT = hard negative
+  hard_negative_splits: [train, val]
+  hard_negative_max_per_image: 5
+  hard_negative_share: 0.5   # max share of hard negatives among negatives (rest: random road patches)
+  random_patches_per_image: 3
+
+classifier:
+  base: yolov8n-cls.pt
+  imgsz: 224
+  epochs: 30
+  patience: 10
+  batch: 64
+  hsv_h: 0.015
+  hsv_s: 0.5
+  hsv_v: 0.4
+  fliplr: 0.5
+
+severity:                    # optional 3rd model, disabled by default (see README)
+  enabled: false
+  path: ""                   # folder with class sub-folders (e.g. minor/ moderate/ severe/) or train/ val/ [test/]
+  base: yolov8n-cls.pt
+  imgsz: 224
+  epochs: 30
+  batch: 32
+
+calibrate:
+  target_precision: 0.95     # auto_accept threshold must reach this precision on the TEST split
+  max_recall_loss: 0.02      # auto_reject may lose at most 2 percentage points of recall
+  iou_match: 0.5
+  det_conf_min: 0.05         # candidate boxes considered in the two-stage evaluation
+  min_accept_support: 20     # need at least this many auto-accepted test boxes, otherwise auto_accept=1.0
+
+package:
+  version: auto              # auto = next free vN in models_dir, or e.g. "v3"

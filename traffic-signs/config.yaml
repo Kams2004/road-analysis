@@ -1,0 +1,199 @@
+# VIASafe traffic signs - two-stage training configuration:
+#   stage 1 detector   (YOLOv8n)      classes: traffic_sign, traffic_light
+#   stage 2 classifier (YOLOv8n-cls)  exact sign code (taxonomy.yaml) + traffic_light + unknown_sign + not_a_sign
+# All relative paths are resolved against `paths.work_dir` (inside Docker: /work, a host volume).
+# Any value can be overridden on the command line:  ./run.sh all --set detector.epochs=40
+
+project: "VIASafe signs"
+taxonomy: taxonomy.yaml      # relative to the project folder (copied into install/ and the cards' taxonomy_version)
+
+paths:
+  work_dir: /work            # overridden by env SIGNS_WORK_DIR (run.sh sets it)
+  raw_dir: data/raw          # downloads + extracted archives (one sub-folder per source)
+  dataset_dir: data/yolo     # detector YOLO dataset (images/, labels/, data.yaml, manifest.csv, objects.jsonl, report)
+  crops_dir: data/crops      # classifier dataset (train|val|test / <sign code>)
+  runs_dir: runs             # ultralytics runs (detector/, classifier/), eval/
+  models_dir: models         # packaged models + model cards + bundles
+  weights_dir: weights       # base weights (yolov8n.pt, yolov8n-cls.pt) cached here
+  state_file: state/pipeline_state.json
+  log_dir: logs
+
+resources:
+  torch_threads: 6           # == docker --cpus; ultralytics would otherwise use min(8, host_cpus-1)
+  workers: 4                 # dataloader workers (ultralytics)
+  io_workers: 4              # processes for image verification / resizing
+  download_threads: 16       # parallel HTTPS image downloads (Open Images S3, small files)
+
+preflight:                   # checked before `all` / any stage; aborts (with an e-mail) instead of risking the server
+  enabled: true
+  min_available_ram_gb: 14   # host MemAvailable (read from /proc/meminfo, which shows host values in Docker)
+  min_free_disk_gb: 80       # free space on the work volume
+  max_load_per_cpu: null     # optional: abort if 1-min load / host CPUs is above this (null = only report)
+  # the two trainings must never compete: abort while one of these containers is running (unless --force-concurrent)
+  blocking_containers: [viasafe-pothole-train]
+  abort_if_unverifiable: true   # no docker CLI and no check from run.sh -> abort (safe default)
+
+notify:
+  enabled: true
+  subject_prefix: "[VIASafe signs]"
+  retries: 4
+  backoff_s: 5               # 5, 10, 20, 40 s
+  progress_every_pct: 10     # training progress mails
+  download_milestones: [25, 50, 75, 100]
+  download_min_interval_s: 300   # throttle download progress mails (100 % is always sent)
+
+# ------------------------------------------------------------------------------------------------ sources
+sources:
+  # DETECTOR (+ classifier classes traffic_light / stop / unknown_sign / not_a_sign from its boxes)
+  openimages:
+    enabled: true
+    type: openimages
+    name: "Open Images V7 (boxes: Traffic sign, Traffic light, Stop sign + negative street objects)"
+    license_note: "Annotations CC BY 4.0 (Google); images listed as CC BY 2.0 (Flickr) - per-image licence/author in the official image CSVs, attribution required; verify before commercial deployment"
+    class_descriptions_url: https://storage.googleapis.com/openimages/v7/oidv7-class-descriptions-boxable.csv
+    bbox_csv:                # official box annotations (train 2.26 GB, validation 25 MB, test 77 MB)
+      train: https://storage.googleapis.com/openimages/v6/oidv6-train-annotations-bbox.csv
+      validation: https://storage.googleapis.com/openimages/v5/validation-annotations-bbox.csv
+      test: https://storage.googleapis.com/openimages/v5/test-annotations-bbox.csv
+    image_url: https://open-images-dataset.s3.amazonaws.com/{subset}/{image_id}.jpg   # public bucket over HTTPS
+    split_map: {train: train, validation: val, test: test}     # official splits are kept
+    # Open Images display name -> detector class (taxonomy.yaml mappings.openimages_detector must agree)
+    classes: {"Traffic sign": traffic_sign, "Stop sign": traffic_sign, "Traffic light": traffic_light}
+    max_images: {train: 9000, validation: 1200, test: 1500}   # positive images per official split (cap)
+    # hard-negative street images: contain one of these objects but NO sign/light/stop box -> empty labels
+    negative_classes: ["Person", "Motorcycle", "Car", "Truck", "Bus", "Vehicle registration plate", "Billboard",
+                       "Tree", "Street light"]
+    negative_fraction: 0.18  # share of negative images in each split (0.15-0.20)
+    group_of_policy: drop_image   # IsGroupOf=1 sign/light boxes: drop_image | drop_box | keep
+    drop_depiction: false    # IsDepiction=1 (drawings/photos of signs): keep by default (they look like signs)
+    seed: 42
+    max_failed_fraction: 0.03     # abort the download stage if more images than this cannot be fetched
+
+  # CLASSIFIER
+  gtsrb:
+    enabled: true
+    type: gtsrb
+    name: "GTSRB - German Traffic Sign Recognition Benchmark (INI, Ruhr-Universitaet Bochum)"
+    license_note: "Research benchmark (Stallkamp et al., IJCNN 2011 / Neural Networks 2012) - no explicit licence on the official page; terms to verify before commercial deployment"
+    files:
+      train: {url: https://sid.erda.dk/public/archives/daaeac0d7ce1152aea9b61d9f1e19370/GTSRB_Final_Training_Images.zip, size: 276294756}
+      test: {url: https://sid.erda.dk/public/archives/daaeac0d7ce1152aea9b61d9f1e19370/GTSRB_Final_Test_Images.zip, size: 88978620}
+      test_gt: {url: https://sid.erda.dk/public/archives/daaeac0d7ce1152aea9b61d9f1e19370/GTSRB_Final_Test_GT.zip, size: 99620}
+    val_fraction: 0.15       # of the training TRACKS per class (30 frames of one physical sign never straddle splits)
+
+  dfg:
+    enabled: false           # optional: Slovenian DFG traffic-sign dataset, 7.5 GB images; NON-COMMERCIAL licence
+    type: dfg
+    name: "DFG Traffic Sign Dataset (ViCoS, Univ. Ljubljana)"
+    license_note: "CC BY-NC-SA 4.0 (non-commercial) - commercial use needs permission from ViCoS (D. Skocaj); cite Tabernik & Skocaj, IEEE T-ITS 2019"
+    files:
+      annotations: {url: https://data.vicos.si/skokec/villard/DFG-tsd-annot-json.zip, size: 1212057}
+      images: {url: https://data.vicos.si/skokec/villard/JPEGImages.tar.bz2, size: 7491490842}
+    val_fraction: 0.15
+    unmapped: exclude        # DFG codes without a taxonomy mapping: exclude | unknown_sign
+
+  local_crops:
+    enabled: false           # set true + local_crops_dir after: rsync -a detections_crops/ server:~/viasafe-signs/work/data/local_crops/
+    type: local_crops
+    name: "VIASafe dashcam crops (Cameroon)"
+    license_note: "own data (VIASafe / CAMTRAD dashcams)"
+    local_crops_dir: data/local_crops   # one folder per label; mapped with taxonomy.yaml mappings.local
+    min_count: 20            # folders with fewer usable images are excluded (e.g. left_hairpin_curve=5, speed_limit_22=2)
+    include_speed_limit_unknown: false   # generic 'speedlimit' crops have no value -> excluded unless true
+    max_side_px: 400         # bigger images are FULL FRAMES, not crops (the local detections_crops/ folders are
+                             # 720x576 frames with the old model's box drawn in) -> skipped and reported
+    split: {train: 0.70, val: 0.15, test: 0.15}
+
+download:
+  chunk_mb: 8
+  timeout_s: 60
+  max_retries: 50            # per archive, exponential backoff (capped at 5 min)
+  image_retries: 5           # per Open Images image
+  verify_zip_crc: false
+  delete_archives_after_extract: false
+  delete_bbox_csv_after_filter: false   # the 2.26 GB train CSV is only needed once (filtered copy is kept)
+
+convert:                     # detector dataset (Open Images -> YOLO)
+  max_side: 1280
+  jpeg_quality: 92
+  min_image_side: 64
+  min_box_px: 6              # boxes whose short side is < this at detector imgsz are dropped (unlearnable)
+  drop_image_if_all_boxes_tiny: true
+
+detector:
+  base: yolov8n.pt
+  imgsz: 960                 # signs are small - see README for the time cost
+  epochs: 60
+  patience: 20
+  batch: 4
+  optimizer: auto
+  cache: false
+  hsv_h: 0.015
+  hsv_s: 0.6
+  hsv_v: 0.4
+  fliplr: 0.0                # NO horizontal flip: it changes the meaning (turn/keep left <-> right)
+  flipud: 0.0
+  degrees: 0.0
+  translate: 0.1
+  scale: 0.5
+  shear: 0.0
+  perspective: 0.0
+  mosaic: 1.0
+  mixup: 0.0
+  close_mosaic: 10
+
+crops:
+  pad_ratio: 0.15            # padding = ratio * box w/h per side, clipped, no squaring - identical to the API crop
+                             # (written to the classifier card as crop_pad_ratio)
+  max_side: 256              # very large crops are shrunk for storage only (aspect kept; classifier resizes anyway)
+  min_crop_px: 12            # boxes smaller than this (short side, px) are not used as crops
+  max_per_class_train: 1500  # cap per class (balanced training) ...
+  min_per_class_train: 300   # ... and oversample (duplicated files, augmented at train time) up to this
+  max_per_class_eval: 500    # cap per class in val / test
+  openimages_unknown_max: 1500   # generic Open Images 'Traffic sign' crops -> unknown_sign (train cap; val/test scaled)
+  openimages_light_max: 1500     # Open Images 'Traffic light' crops -> traffic_light
+  not_a_sign:                # explicit background class of the classifier
+    max_train: 3000          # total not_a_sign crops in train (val/test: max_per_class_eval)
+    share_objects: 0.45      # (a) crops of Open Images negative objects (people, motorcycles, plates, billboards...)
+    share_hard: 0.35         # (b) detector false positives on train/val images (IoU < hard_negative_iou with GT)
+    share_random: 0.20       # (c) random sign-sized street patches away from every GT box
+    object_classes: ["Person", "Motorcycle", "Vehicle registration plate", "Billboard", "Tree", "Street light",
+                     "Car", "Truck", "Bus"]
+    object_max_area: 0.35    # skip object boxes covering more than this share of the image
+    object_overlap_max: 0.05 # skip object boxes that overlap a sign/light box (IoU >= this)
+  hard_negative_conf: 0.05
+  hard_negative_iou: 0.1
+  hard_negative_splits: [train, val]
+  hard_negative_max_per_image: 5
+  hard_negative_max_images: 4000   # detector inference on at most this many train/val images (~0.4 s each)
+  random_patches_per_image: 2
+
+classifier:
+  base: yolov8n-cls.pt
+  imgsz: 96                  # GTSRB crops are ~30-250 px
+  epochs: 40
+  patience: 10
+  batch: 64
+  hsv_h: 0.015
+  hsv_s: 0.5
+  hsv_v: 0.4
+  fliplr: 0.0                # NO horizontal flip (keep_left/keep_right, turn_left/turn_right, curve_left/right)
+  flipud: 0.0
+  degrees: 5.0
+  translate: 0.1
+  scale: 0.3
+  erasing: 0.2
+  auto_augment: randaugment
+
+calibrate:
+  target_precision: 0.95     # per-class auto_accept: precision of accepted predictions on TEST >= this
+  max_recall_loss: 0.02      # auto_reject / unknown fallback may lose at most 2 points of correct predictions
+  iou_match: 0.5
+  det_conf_min: 0.05
+  min_accept_support: 20     # global threshold support; per class: min_accept_support_class
+  min_accept_support_class: 10   # fewer accepted test crops -> per-class auto_accept 1.0 (= always review)
+  fp_ioa_min: 0.5            # a detector false positive is attributed to a negative object when >= this share of
+                             # the predicted box lies inside that object's box (person, plate, tree, ...)
+
+package:
+  version: auto              # auto = next free vN in models_dir, or e.g. "v3"

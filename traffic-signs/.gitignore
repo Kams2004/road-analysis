@@ -1,0 +1,11 @@
+.env
+kaggle.json
+work/
+data/
+runs/
+models/*.pt
+*.pt
+*.tar.gz
+predictions/
+__pycache__/
+*.pyc

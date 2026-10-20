@@ -1,0 +1,12 @@
+<View>
+  <Header value="$info" size="6"/>
+  <Choices name="road_condition" toName="image" choice="single" showInline="true">
+    <Choice value="good" hotkey="g"/>
+    <Choice value="degraded" hotkey="d"/>
+    <Choice value="unpaved" hotkey="u"/>
+  </Choices>
+  <Image name="image" value="$image" zoom="true" zoomControl="true" rotateControl="false" brightnessControl="true" contrastControl="true"/>
+  <RectangleLabels name="label" toName="image" strokeWidth="2" opacity="0.25">
+    <Label value="pothole" background="#e53935" hotkey="p"/>
+  </RectangleLabels>
+</View>

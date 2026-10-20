@@ -1,0 +1,57 @@
+# Fine-tune the pothole DETECTOR on the public datasets + reviewed Cameroon dashcam frames
+# (model-training/pothole-dataset: scan -> extract -> prelabel -> Label Studio -> export).
+#
+#   ./run.sh <stage> --config /project/overlays/finetune_cameroon.yaml       (/project = this folder, read-only)
+#
+# Only the keys below differ from config.yaml (`extends`). Everything is written NEXT TO the v1 run in the same
+# WORK_DIR (own dataset / runs / models / state file), the 18 GB of public archives already downloaded for v1
+# are reused (download stage = cached), v1 results are never touched.
+extends: ../config.yaml
+
+paths:
+  dataset_dir: data/yolo_ft_cm
+  crops_dir: data/crops_ft_cm
+  runs_dir: runs_ft_cm
+  models_dir: models_ft_cm
+  state_file: state/pipeline_state_ft_cm.json
+
+sources:
+  # kaggle_sa + hrp4k are inherited from config.yaml (cached in data/raw/ from the v1 run)
+  cameroon:
+    enabled: true
+    type: local                          # copied once into data/raw/cameroon/extracted by the download stage
+    path: /work/data/cameroon_src        # rsync the kit's export here (see pothole-dataset/README.md)
+    format: yolo_dirs                    # {train,val,test}/{images,labels}; empty txt = reviewed background
+    name: "VIASafe Cameroon dashcam frames (CAMTRACK, reviewed in Label Studio)"
+    license_note: "internal - CAMTRACK fleet videos, not for redistribution"
+    group_size: 1
+    group_regex: '^(.+?__[zn]\d+)__t\d+' # leakage group = video + zone: a zone never straddles train/val/test
+    oversample: 3                        # x3 copies of the Cameroon TRAIN images (after dedup + split)
+
+convert:
+  negative_fraction: 0.20
+
+detector:
+  # start FROM the old production detector (yolov8s, 640) instead of yolov8n.pt:
+  #   cp api/models/backup-before-v1/model_pothole.pt  <WORK_DIR>/weights/model_pothole_old.pt
+  # (or the v1 detector: <WORK_DIR>/models/pothole_det_v1.pt, trained at 960 - then keep imgsz 640 anyway)
+  base: model_pothole_old.pt             # resolved in <WORK_DIR>/weights/
+  imgsz: 640
+  epochs: 25
+  patience: 8
+  batch: 8
+  optimizer: SGD                         # explicit LR (auto would pick AdamW + its own LR for short runs)
+  lr0: 0.002                             # 1/5 of the from-scratch LR: fine-tuning, do not wipe the old features
+  lrf: 0.1
+  warmup_epochs: 1
+  cos_lr: true
+  # large, close potholes: zoom-in augmentation up to x1.9 (scale +/-0.9) and multi-scale batches (+/-25 % imgsz)
+  scale: 0.9
+  multi_scale: 0.25
+  translate: 0.15
+  mosaic: 1.0
+  close_mosaic: 5                        # last 5 epochs without mosaic: full-frame context of big potholes
+  mixup: 0.0
+
+crops:
+  hard_negative_conf: 0.05
