@@ -1,3 +1,12 @@
+# VIASafe AI — training kits (training/), legacy scripts (archive/),
+# installed weights (models/, not in git) and prototypes (own git repos).
+
+# Installed platform weights + cards (mounted read-only on /models by the API)
+/models/
+
+# Prototypes with their own git repository
+/prototypes/parked-vehicle-detection/
+
 # Virtual environment
 venv/
 
@@ -12,7 +21,7 @@ detected_*.jpg
 detected_*.jpeg
 output_*.mp4
 
-# Datasets (download on server via setup_server.sh)
+# Datasets (archive/: re-downloadable, see archive/setup_server.sh)
 train/
 valid/
 test/
@@ -37,4 +46,5 @@ kaggle.json
 *.cache
 __pycache__/
 *.pyc
+.pytest_cache/
 .DS_Store
