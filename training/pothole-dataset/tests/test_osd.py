@@ -52,3 +52,20 @@ def test_gps_track_rejects_outlier_and_interpolates():
     assert tr.at(100.0) is None                   # too far from any fix
     assert tr.at(-10.0)[2] == "hold"
     assert haversine_m(5.25, 10.22, 5.26, 10.22) == pytest.approx(1112, rel=0.01)
+
+
+def test_besafe_layout_and_tolerant_datetime():
+    # Besafe equipment (large font): GPS line with ACC suffix, dashed date at the bottom
+    assert parse_gps_text("0348.2130,N,01014.8332,E,051KM/H ACC:ON", CAMEROON_BOX) == (3.80355, 10.24722, 51.0)
+    assert parse_gps_text("348.4653.N.Q1Q16.9697.E.059KM/H ACC:0N", CAMEROON_BOX) == (3.807755, 10.282828, 59.0)
+    assert parse_datetime("20-10-2026 14:29:42").isoformat() == "2026-10-20T14:29:42"
+    # small TOTAL font: OCR loses the space and colons
+    assert parse_datetime("24/04/20260833.30[ACC:0N]").isoformat() == "2026-04-24T08:33:30"
+
+
+def test_layouts_copy_is_identical_to_the_api():
+    from pathlib import Path
+    api = Path(__file__).resolve().parents[4] / "backend/app/modules/m05_ai_detection/osd_layouts.py"
+    kit = Path(__file__).resolve().parents[1] / "potholeds/osd/layouts.py"
+    if api.exists():
+        assert api.read_text() == kit.read_text(), "potholeds/osd/layouts.py must stay a copy of the API's osd_layouts.py"
