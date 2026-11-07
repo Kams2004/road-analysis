@@ -5,6 +5,8 @@ from pathlib import Path
 
 import numpy as np
 
+from ..common.utils import device_for
+
 
 def classifier_probs(model, images: list, batch: int = 32, imgsz: int = 224) -> np.ndarray:
     """P(pothole) for a list of PIL images / paths."""
@@ -12,7 +14,7 @@ def classifier_probs(model, images: list, batch: int = 32, imgsz: int = 224) -> 
     pi = names["pothole"]
     out = []
     for i in range(0, len(images), batch):
-        for r in model.predict(images[i:i + batch], imgsz=imgsz, device="cpu", verbose=False):
+        for r in model.predict(images[i:i + batch], imgsz=imgsz, device=device_for(), verbose=False):
             out.append(float(r.probs.data[pi]))
     return np.array(out, float)
 

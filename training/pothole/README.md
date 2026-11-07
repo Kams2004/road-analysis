@@ -317,3 +317,18 @@ C=/project/overlays/finetune_cameroon.yaml
 Then either `./run.sh all --config $C` (crops + classifier + calibration + package -> `models_ft_cm/install/`) or
 only compare the new detector (`runs_ft_cm/detector/train/weights/best.pt`) with the old one on the Cameroon videos
 with `pothole-dataset`'s `scan --det ...`.
+
+## 8. Training on a machine with an NVIDIA GPU
+
+`resources.device: auto` (default) trains and evaluates on the first CUDA GPU when torch sees one, else on the
+CPU (the server: unchanged). On a workstation, outside Docker:
+
+```bash
+uv venv -p 3.12 ~/.venvs/viasafe-train
+# Pascal cards (GTX 10xx, compute 6.1) need the CUDA 12.6 build: the CUDA 13 builds dropped them
+VIRTUAL_ENV=~/.venvs/viasafe-train uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
+VIRTUAL_ENV=~/.venvs/viasafe-train uv pip install -r requirements.txt
+~/.venvs/viasafe-train/bin/python -m pothole <stage> --config overlays/gpu_laptop.yaml
+```
+
+`overlays/gpu_laptop.yaml`: GPU 0, batch 16, preflight floors for a 14 GB machine.

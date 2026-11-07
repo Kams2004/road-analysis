@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .log import tail_lines
 from .notify import Notifier, kv_table
-from .utils import cap_threads, ensure_weights, fmt_dur, write_json_atomic
+from .utils import cap_threads, device_for, ensure_weights, fmt_dur, write_json_atomic
 
 LOG = logging.getLogger("pothole.train")
 
@@ -137,7 +137,7 @@ def train_yolo(cfg: dict, notifier: Notifier | None, *, title: str, base: str, d
                 shutil.rmtree(run_dir, ignore_errors=True)
             model = YOLO(ensure_weights(cfg, base))
             cb.register(model)
-            model.train(data=data, project=str(run_root), name="train", exist_ok=True, device="cpu", **train_args)
+            model.train(data=data, project=str(run_root), name="train", exist_ok=True, device=device_for(cfg), **train_args)
     except BaseException as e:
         if notifier and not isinstance(e, KeyboardInterrupt):
             t, h = kv_table({"error": f"{type(e).__name__}: {str(e)[:500]}", "run dir": str(run_dir),

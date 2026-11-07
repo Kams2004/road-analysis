@@ -17,6 +17,7 @@ import numpy as np
 from PIL import Image
 
 from ..common import SPLITS, cap_threads, fmt_dur, path, write_json_atomic
+from ..common.utils import device_for
 from ..common.boxes import iou_matrix, read_yolo_labels
 from ..common.notify import Notifier, kv_table
 from ..detection.train_detector import best_weights as detector_weights
@@ -63,7 +64,7 @@ def mine_hard_negatives(model, items: list[dict], ds: Path, c: dict, imgsz: int)
     thr, kmax = float(c["hard_negative_iou"]), int(c["hard_negative_max_per_image"])
     for i, m in enumerate(items, 1):
         img_path = ds / m["image"]
-        r = model.predict(str(img_path), conf=float(c["hard_negative_conf"]), imgsz=imgsz, device="cpu",
+        r = model.predict(str(img_path), conf=float(c["hard_negative_conf"]), imgsz=imgsz, device=device_for(),
                           verbose=False)[0]
         if r.boxes is None or not len(r.boxes):
             continue

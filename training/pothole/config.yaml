@@ -16,6 +16,7 @@ paths:
   log_dir: logs
 
 resources:
+  device: auto               # auto = first CUDA GPU if usable, else CPU; or cpu / 0 (GPU 0)
   torch_threads: 6           # == docker --cpus; ultralytics would otherwise use min(8, host_cpus-1)
   workers: 4                 # dataloader workers (ultralytics)
   io_workers: 4              # processes for image verification / resizing

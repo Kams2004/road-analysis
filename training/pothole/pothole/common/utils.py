@@ -31,6 +31,20 @@ def read_json(p: Path, default: Any = None) -> Any:
         return default
 
 
+def device_for(cfg: dict | None = None):
+    """Torch device for training / inference: `resources.device` (`auto` default, `cpu`, `0`, `0,1`…);
+    `auto` = the first CUDA GPU when one is usable, else the CPU (the server has none: unchanged there)."""
+    want = str(((cfg or {}).get("resources") or {}).get("device", "auto")).strip().lower()
+    if want != "auto":
+        return int(want) if want.isdigit() else want
+    try:
+        import torch
+
+        return 0 if torch.cuda.is_available() else "cpu"
+    except ImportError:  # pragma: no cover - torch missing in pure unit tests
+        return "cpu"
+
+
 def cap_threads(cfg: dict) -> int:
     """Cap torch / ultralytics CPU threads (ultralytics resets them to min(8, cpu_count-1))."""
     n = int(cfg.get("resources", {}).get("torch_threads", 6))

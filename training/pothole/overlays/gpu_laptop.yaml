@@ -1,0 +1,18 @@
+# Settings for a workstation / laptop with an NVIDIA GPU (e.g. GTX 1060 6 GB, 14 GB RAM) instead of the
+# CPU-only server. Combine with another overlay by pointing its `extends:` here, or pass several --set.
+#
+#   python -m pothole <stage> --config overlays/gpu_laptop.yaml      (venv: torch CUDA 12.6 build, see README §8)
+extends: ../config.yaml
+
+resources:
+  device: 0                  # GPU 0 (auto would also pick it)
+  torch_threads: 6           # 6 physical cores: data loading / augmentation run on the CPU
+  workers: 6
+  io_workers: 6
+
+preflight:
+  min_available_ram_gb: 6    # 14 GB machine: the server's 14 GB floor could never pass
+  min_free_disk_gb: 40
+
+detector:
+  batch: 16                  # fits in 6 GB at imgsz 640 for yolov8n/s
