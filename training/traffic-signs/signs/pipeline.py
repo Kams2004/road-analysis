@@ -151,6 +151,12 @@ def smoke_config(work: Path, base_cfg: dict, base_url: str, src: Path) -> dict:
         g["files"][k] = {"url": f"{base_url}/gtsrb/{fn}", "size": (src / "gtsrb" / fn).stat().st_size}
     cfg["sources"]["dfg"]["enabled"] = False
     cfg["sources"]["local_crops"].update(enabled=True, local_crops_dir=str(src / "local_crops"), min_count=10)
+    for name in ("own_frames", "own_crops"):
+        cfg["sources"][name].update(enabled=True, own_dir=str(src / "own"))
+    cfg["sources"]["own_frames"]["repeat_positive_train"] = 2
+    cfg["sources"]["synthetic"].update(enabled=True, per_class_train=3, per_class_val=1)
+    cfg["detector"]["base"] = "yolov8n.pt"
+    cfg["calibrate"]["baseline"] = {}
     cfg["resources"].update(torch_threads=min(4, cfg["resources"].get("torch_threads", 4)), workers=0, io_workers=2,
                             download_threads=4)
     cfg["download"].update(image_retries=1)
@@ -166,7 +172,7 @@ def smoke_config(work: Path, base_cfg: dict, base_url: str, src: Path) -> dict:
 
 
 def run_smoke(base_cfg: dict, notifier: Notifier | None, keep: bool) -> int:
-    from .data.synthetic import make_gtsrb_archives, make_local_crops, make_openimages_source
+    from .data.synthetic import make_gtsrb_archives, make_local_crops, make_openimages_source, make_own
 
     work = Path(os.environ.get("SIGNS_SMOKE_DIR") or Path(base_cfg["paths"]["work_dir"]) / "smoke")
     if work.exists() and not keep:
@@ -177,6 +183,7 @@ def run_smoke(base_cfg: dict, notifier: Notifier | None, keep: bool) -> int:
         make_openimages_source(src / "oi")
         make_gtsrb_archives(src / "gtsrb")
         make_local_crops(src / "local_crops")
+        make_own(src / "own")
     srv, url = serve_dir(src)
     try:
         cfg = smoke_config(work, base_cfg, url, src)

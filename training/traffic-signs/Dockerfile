@@ -29,6 +29,7 @@ RUN pip install -r requirements.txt \
 COPY entrypoint.sh /entrypoint.sh
 COPY config.yaml taxonomy.yaml /app/
 COPY signs /app/signs
+COPY templates /app/templates
 COPY tests /app/tests
 RUN chmod 755 /entrypoint.sh && chmod -R a+rX /app
 

@@ -31,6 +31,7 @@ from ..common import cap_threads, fmt_dur, path, write_json_atomic
 from ..common.notify import Notifier, kv_table
 from ..data.taxonomy import load_taxonomy
 from ..detection.evaluate import fp_by_category, validate_test
+from .own_domain import classifier_on_own, detector_on_own, own_test_kinds
 from .policy import DECISION_RULE, MODES, decide
 
 LOG = logging.getLogger("signs.eval")
@@ -275,6 +276,22 @@ def collect_candidates(det_model, cls_model, ds: Path, items: list[dict], object
     return out, dict(total_gt)
 
 
+def own_rows(own_dom: dict) -> dict:
+    """E-mail lines of the own-video figures: the new models, then the ones in service on the same data."""
+    rows = {}
+    for title, ck, dk in (("new", "classifier", "detector"), ("in service", "classifier_in_service", "detector_in_service")):
+        c, d = own_dom.get(ck) or {}, own_dom.get(dk) or {}
+        if c.get("n"):
+            rows[f"  {title}: signs named right"] = f"{c['signs_named_right']}/{c['signs']}"
+            rows[f"  {title}: rejected objects still called a sign"] = \
+                f"{c['rejected_still_called_a_sign']}/{c['rejected_by_validators']}"
+        for k in ("conf>=0.25", "left_after_auto_reject"):
+            if d.get(k):
+                rows[f"  {title}: detector {k}"] = (f"signs found {d[k]['signs_found']}/{d['true_boxes']}, "
+                                                   f"false boxes {d[k]['false_boxes']} on {d['images']} frames")
+    return rows
+
+
 def run(cfg: dict, notifier: Notifier | None) -> dict:
     from ultralytics import YOLO
 
@@ -328,7 +345,37 @@ def run(cfg: dict, notifier: Notifier | None) -> dict:
     det_rej = {n: det_thr["per_class"][n]["auto_reject"] for n in det_names}
     fps = fp_by_category(cands, decisions, det_rej)
 
-    result = {"created": time.strftime("%Y-%m-%d %H:%M:%S"), "test_images": len(man),
+    # ---- our own videos only (whole videos kept out of training) + the models in service on the same data
+    kinds = own_test_kinds(path(cfg, "crops_dir"))
+    own_gt = {}
+    for m in man:
+        if m["uid"].startswith("own_"):
+            _, gcls = read_yolo_labels_cls(ds / "labels" / m["split"] / (m["uid"] + ".txt"), int(m["w"]), int(m["h"]))
+            own_gt[m["uid"]] = int(len(gcls))
+    own_dom = {"classifier": classifier_on_own(files, y, cats, P, names, kinds, tax.reject, tax.unknown),
+               "detector": detector_on_own(cands, own_gt, decisions.get("automatic"))}
+    base = cal.get("baseline") or {}
+    try:
+        if own_gt and base.get("detector") and Path(base["detector"]).exists():
+            b_det = YOLO(str(base["detector"]))
+            b_cands, _ = collect_candidates(b_det, None, ds, [m for m in man if m["uid"] in own_gt], objects, cfg,
+                                            det_names, names)
+            own_dom["detector_in_service"] = detector_on_own(b_cands, own_gt, None)
+        if kinds and base.get("classifier") and Path(base["classifier"]).exists():
+            b_cls = YOLO(str(base["classifier"]))
+            b_names = class_names(b_cls)
+            own_files = [f for f in files if kinds.get(Path(f).name) == "own"]
+            own_y = np.array([yy for f, yy in zip(files, y) if kinds.get(Path(f).name) == "own"], int)
+            own_cats = [c for f, c in zip(files, cats) if kinds.get(Path(f).name) == "own"]
+            b_P = predict_probs(b_cls, own_files, int(base.get("classifier_imgsz", cfg["classifier"]["imgsz"])))
+            own_dom["classifier_in_service"] = classifier_on_own(own_files, own_y, own_cats, b_P, names, kinds,
+                                                                tax.reject, tax.unknown, b_names)
+    except Exception as e:  # noqa: BLE001 - the comparison must never lose the evaluation itself
+        LOG.warning("comparison with the models in service failed: %s", e)
+        own_dom["in_service_error"] = f"{type(e).__name__}: {e}"
+    LOG.info("own videos: %s", json.dumps(own_dom)[:1500])
+
+    result = {"created": time.strftime("%Y-%m-%d %H:%M:%S"), "test_images": len(man), "own_videos": own_dom,
               "detector": det_metrics, "classifier": {k: v for k, v in cls_metrics.items() if k != "confusion_matrix"},
               "classifier_names": names, "not_a_sign_test_confusions": nas_conf,
               "thresholds": {"detector": det_thr, "classifier": cls_thr},
@@ -357,6 +404,8 @@ def run(cfg: dict, notifier: Notifier | None) -> dict:
                    for c, v in fps.items()},
                 "not_a_sign test crops called a sign": ", ".join(f"{c}={v['predicted_as_sign']}/{v['n']}"
                                                                  for c, v in nas_conf.items()),
+                "OUR VIDEOS (test videos kept out of training)": "",
+                **own_rows(own_dom),
                 "time": fmt_dur(time.time() - t0)}
         t, h = kv_table(rows, "Evaluation + calibration (TEST split)")
         notifier.send("evaluation + calibration done", t, h)

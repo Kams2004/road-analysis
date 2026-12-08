@@ -20,7 +20,7 @@ from ..data.taxonomy import load_taxonomy
 LOG = logging.getLogger("signs.package")
 DEFAULT_HOST_SSH = "ulrich@185.182.184.188"
 INSTALL_NAMES = {"detector": "model_signs", "classifier": "model_signs_classifier"}
-DET_SOURCES = ("openimages",)
+DET_SOURCES = ("openimages", "own_frames")
 
 
 def sha256(p: Path) -> str:
@@ -65,7 +65,7 @@ def dataset_entries(cfg: dict, kind: str) -> list[dict]:
         elif s.get("files"):
             src = ", ".join(v["url"] for v in s["files"].values())
         else:
-            src = s.get("local_crops_dir", "")
+            src = s.get("local_crops_dir") or s.get("own_dir") or s.get("templates_dir") or ""
         e = {"name": s.get("name", name), "source": src, "license_note": s.get("license_note", "")}
         if kind == "detector":
             e["images"] = int(det_counts.get(name, 0))
@@ -167,7 +167,8 @@ def run(cfg: dict, notifier: Notifier | None) -> dict:
     version = next_version(models, str(cfg.get("package", {}).get("version", "auto")))
     thr = ev["thresholds"]
     common = {"test_images": ev["test_images"], "calibration_split": "test", "decision_rule": ev["decision_rule"],
-              "two_stage": ev["two_stage"], "false_positives_by_category": ev["false_positives_by_category"]}
+              "two_stage": ev["two_stage"], "false_positives_by_category": ev["false_positives_by_category"],
+              "own_videos": ev.get("own_videos", {})}
     det_metrics = {**ev["detector"], "detector_only": ev.get("detector_only", {}), **common}
     cls_metrics = {**{f"crop_{k}": v for k, v in ev["classifier"].items()},
                    "not_a_sign_test_confusions": ev.get("not_a_sign_test_confusions", {}), **common}

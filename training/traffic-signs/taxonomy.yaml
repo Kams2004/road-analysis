@@ -6,11 +6,11 @@
 #
 # Adding a Cameroon-specific sign later (e.g. "no_motorcycle_taxis"):
 #   1. add the code under `signs` (fr / en / family) and bump `version`;
-#   2. put >= 20 crops (cut like the API: box + 15 % padding) in work/data/local_crops/<folder>/ and map
-#      `<folder>: <code>` under mappings.local;
+#   2. draw it in scripts/render_templates.py (-> templates/<code>__*.png, the synthetic crops), and / or give
+#      it real crops: name the validated detections in work/data/own/labels.json (sources.own_crops);
 #   3. ./run.sh reset build_crops --purge && ./run.sh all   (the detector is NOT retrained: a new sign is still a
 #      traffic_sign for stage 1; only build_crops / train_classifier / evaluate_calibrate / package re-run).
-version: "1.0.0"
+version: "1.1.0"
 
 families:
   regulatory_prohibitory: {fr: "Interdiction / restriction", en: "Prohibitory / restriction"}
@@ -35,6 +35,16 @@ signs:
   speed_limit_120: {fr: "Vitesse limitee a 120 km/h", en: "Speed limit 120 km/h", family: regulatory_prohibitory}
   speed_limit_unknown: {fr: "Limitation de vitesse (valeur inconnue)", en: "Speed limit (unknown value)", family: regulatory_prohibitory}
   end_speed_limit_80: {fr: "Fin de limitation a 80 km/h", en: "End of speed limit 80 km/h", family: regulatory_prohibitory}
+  # --- added in 1.1.0 (Cameroon roads: seen in the validated detections, absent from GTSRB)
+  speed_limit_90: {fr: "Vitesse limitee a 90 km/h", en: "Speed limit 90 km/h", family: regulatory_prohibitory}
+  speed_limit_110: {fr: "Vitesse limitee a 110 km/h", en: "Speed limit 110 km/h", family: regulatory_prohibitory}
+  end_speed_limit: {fr: "Fin de limitation de vitesse", en: "End of a speed limit", family: regulatory_prohibitory}
+  no_stopping: {fr: "Arret et stationnement interdits", en: "No stopping", family: regulatory_prohibitory}
+  no_parking: {fr: "Stationnement interdit", en: "No parking", family: regulatory_prohibitory}
+  no_left_turn: {fr: "Interdiction de tourner a gauche", en: "No left turn", family: regulatory_prohibitory}
+  no_right_turn: {fr: "Interdiction de tourner a droite", en: "No right turn", family: regulatory_prohibitory}
+  no_u_turn: {fr: "Interdiction de faire demi-tour", en: "No U-turn", family: regulatory_prohibitory}
+  no_horn: {fr: "Signaux sonores interdits", en: "No horn", family: regulatory_prohibitory}
   no_overtaking: {fr: "Interdiction de depasser", en: "No overtaking", family: regulatory_prohibitory}
   no_overtaking_trucks: {fr: "Interdiction de depasser pour les poids lourds", en: "No overtaking by trucks > 3.5 t", family: regulatory_prohibitory}
   no_vehicles: {fr: "Circulation interdite a tout vehicule", en: "No vehicles", family: regulatory_prohibitory}
@@ -64,6 +74,15 @@ signs:
   bicycles_crossing: {fr: "Debouche de cyclistes", en: "Bicycles crossing", family: warning}
   ice_snow: {fr: "Risque de verglas / neige", en: "Beware of ice / snow", family: warning}
   wild_animals: {fr: "Passage d'animaux sauvages", en: "Wild animals crossing", family: warning}
+  # --- added in 1.1.0
+  speed_bump: {fr: "Ralentisseur (dos d'ane)", en: "Speed bump ahead", family: warning}
+  road_narrows: {fr: "Chaussee retrecie", en: "Road narrows", family: warning}
+  roundabout_ahead: {fr: "Carrefour a sens giratoire (annonce)", en: "Roundabout ahead", family: warning}
+  steep_descent: {fr: "Descente dangereuse", en: "Steep descent", family: warning}
+  falling_rocks: {fr: "Risque de chutes de pierres", en: "Falling rocks", family: warning}
+  two_way_traffic: {fr: "Circulation dans les deux sens", en: "Two-way traffic", family: warning}
+  level_crossing: {fr: "Passage a niveau", en: "Level crossing", family: warning}
+  chevron: {fr: "Balise de virage (chevrons)", en: "Bend marker (chevrons)", family: warning}
   # --- regulatory, mandatory
   turn_right_ahead: {fr: "Obligation de tourner a droite", en: "Turn right ahead", family: regulatory_mandatory}
   turn_left_ahead: {fr: "Obligation de tourner a gauche", en: "Turn left ahead", family: regulatory_mandatory}
@@ -75,6 +94,12 @@ signs:
   roundabout: {fr: "Carrefour a sens giratoire", en: "Roundabout mandatory", family: regulatory_mandatory}
   # --- information
   pedestrian_crossing: {fr: "Passage pour pietons (indication)", en: "Pedestrian crossing", family: information}
+  # --- added in 1.1.0
+  parking: {fr: "Parking", en: "Parking", family: information}
+  hospital: {fr: "Hopital", en: "Hospital", family: information}
+  bus_stop: {fr: "Arret d'autobus", en: "Bus stop", family: information}
+  one_way: {fr: "Sens unique", en: "One-way street", family: information}
+  dead_end: {fr: "Impasse", en: "Dead end", family: information}
   # --- special classes
   traffic_light: {fr: "Feu tricolore", en: "Traffic light", family: traffic_light}
   unknown_sign: {fr: "Panneau non identifie", en: "Unidentified sign", family: other}
@@ -91,7 +116,9 @@ mappings:
   # Open Images display name -> detector class
   openimages_detector: {"Traffic sign": traffic_sign, "Stop sign": traffic_sign, "Traffic light": traffic_light}
   # Open Images display name -> classifier code for crops of GT boxes
-  openimages_classifier: {"Traffic sign": unknown_sign, "Stop sign": stop, "Traffic light": traffic_light}
+  # ("traffic_light" = the label of our own box-reviewed frames; their sign boxes carry no class and give no crop)
+  openimages_classifier: {"Traffic sign": unknown_sign, "Stop sign": stop, "Traffic light": traffic_light,
+                          "traffic_light": traffic_light}
   # GTSRB ClassId -> code (all 43 classes)
   gtsrb:
     0: speed_limit_20

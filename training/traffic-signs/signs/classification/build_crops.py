@@ -25,10 +25,12 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from ..common import SPLITS, cap_threads, fmt_dur, path, write_json_atomic
+from ..common import PROJECT_DIR, SPLITS, cap_threads, fmt_dur, path, write_json_atomic
 from ..common.notify import Notifier, kv_table
 from ..data.taxonomy import Taxonomy, load_taxonomy
 from .cropping import iou_matrix, padded_crop
+from ..data import own
+from ..data.synth_signs import degrade, generate, templates_by_code
 from .sources import dfg_records, gtsrb_records, local_records
 
 LOG = logging.getLogger("signs.crops")
@@ -68,7 +70,8 @@ def take_not_a_sign(recs: list[dict], n: int, shares: dict, rng: random.Random) 
     by_kind: dict[str, list] = defaultdict(list)
     for r in recs:
         by_kind[r["kind"]].append(r)
-    want = {k: int(round(n * float(shares.get(f"share_{k}", 0)))) for k in ("objects", "hard", "random")}
+    # "own" = what our validators rejected (billboards, motorbikes, trees ... on our cameras): taken first
+    want = {k: int(round(n * float(shares.get(f"share_{k}", 0)))) for k in ("own", "objects", "hard", "random")}
     out, rest = [], []
     for k, w in want.items():
         got = balanced_take(by_kind.get(k, []), w, "category", rng)
@@ -192,6 +195,8 @@ def write_crops(selected: list[dict], out: Path, pad: float, max_side: int) -> l
                 crop = crop.resize((max(1, round(crop.width * s)), max(1, round(crop.height * s))), Image.BILINEAR)
         else:
             crop = padded_crop(cur_img, r["box"], pad, max_side)
+        if r.get("degrade"):                      # a sharp public crop, seen as our cameras see signs
+            crop = degrade(crop, random.Random(r["uid"]))
         name = f"{r['uid']}.jpg"
         d = out / r["split"] / r["code"]
         d.mkdir(parents=True, exist_ok=True)
@@ -217,6 +222,24 @@ def oversample(out: Path, code: str, target: int, rng: random.Random) -> int:
         except OSError:
             shutil.copyfile(src, dst)
         n += 1
+    return n
+
+
+def repeat_own(out: Path, rows: list[dict], times: int, reject: str) -> int:
+    """Extra copies of OUR validated sign crops in train (not the rejected ones: there are plenty): a few real
+    crops per class must not drown among hundreds of drawn ones."""
+    n = 0
+    for r in rows:
+        if r["split"] != "train" or r["kind"] != "own" or r["cls"] == reject:
+            continue
+        src = out / "train" / r["cls"] / r["file"]
+        for k in range(1, max(1, times)):
+            dst = src.with_name(f"rep{k}_{src.name}")
+            try:
+                dst.hardlink_to(src)
+            except OSError:
+                shutil.copyfile(src, dst)
+            n += 1
     return n
 
 
@@ -251,6 +274,7 @@ def run(cfg: dict, notifier: Notifier | None) -> dict:
     raw = path(cfg, "raw_dir")
     recs: list[dict] = []
     report: dict = {"sources": {}}
+    backgrounds: dict[str, list[str]] = {}
 
     for name, s in srcs.items():
         if not s.get("enabled", True):
@@ -270,9 +294,33 @@ def run(cfg: dict, notifier: Notifier | None) -> dict:
             report["sources"][name] = {"crops": len(r), **rep}
             if rep.get("skipped_full_frames"):
                 LOG.warning("local crops: skipped full frames (not crops): %s", rep["skipped_full_frames"])
+        elif t == "own_crops":
+            d = Path(s.get("own_dir", "data/own"))
+            own_data = own.load(d if d.is_absolute() else Path(cfg["paths"]["work_dir"]) / d)
+            split_of = own.splits(own_data, s.get("split"))
+            r, rep = own.crop_records(own_data, split_of, set(tax.signs), tax.unknown, tax.reject, name)
+            backgrounds = own.background_frames(own_data, split_of)
+            report["sources"][name] = {"crops": len(r), **rep}
+            if rep.get("unknown_codes"):
+                LOG.warning("own crops with a code missing from the taxonomy (not used): %s", rep["unknown_codes"])
+        elif t == "synthetic":
+            continue                               # after the loop: needs the own frames as backgrounds
         else:
             continue
         recs += r
+
+    for name, s in srcs.items():
+        if s.get("enabled", True) and s.get("type") == "synthetic":
+            d = Path(s.get("templates_dir", "templates"))
+            tpl = templates_by_code(d if d.is_absolute() else PROJECT_DIR / d)
+            per = {"train": int(s.get("per_class_train", 600)), "val": int(s.get("per_class_val", 60))}
+            r = generate(tpl, sorted(c_ for c_ in tpl if c_ in tax.signs), path(cfg, "raw_dir") / name, per,
+                         backgrounds, seed)
+            report["sources"][name] = {"crops": len(r), "classes_drawn": len({x["code"] for x in r}),
+                                       "templates_without_a_code": sorted(c_ for c_ in tpl if c_ not in tax.signs),
+                                       "backgrounds": {k: len(v) for k, v in backgrounds.items()}}
+            LOG.info("synthetic crops: %d of %d classes", len(r), len({x["code"] for x in r}))
+            recs += r
 
     # Open Images: GT sign/light crops + not_a_sign (objects, detector false positives, random patches)
     ds = path(cfg, "dataset_dir")
@@ -312,6 +360,11 @@ def run(cfg: dict, notifier: Notifier | None) -> dict:
             selected += take_not_a_sign(lst, n, c["not_a_sign"], rng)
         else:
             selected += balanced_take(lst, n, "kind", rng)
+    share = float(c.get("degrade_share", 0.0))    # sharp public crops shown as our cameras would show them
+    for r in selected:
+        if share > 0 and r["split"] == "train" and r["kind"] in ("gtsrb", "dfg") \
+                and random.Random(r["uid"]).random() < share:
+            r["degrade"] = True
     codes = sorted({r["code"] for r in selected if r["split"] == "train"})
     dropped = sorted({r["code"] for r in selected} - set(codes))
     if dropped:
@@ -321,6 +374,7 @@ def run(cfg: dict, notifier: Notifier | None) -> dict:
         raise RuntimeError(f"the classifier needs >= 2 classes with train crops, got {codes}")
 
     rows = write_crops(selected, out, float(c["pad_ratio"]), int(c.get("max_side", 256)))
+    own_copies = repeat_own(out, rows, int(c.get("own_repeat_train", 1)), tax.reject)
     dups = {code: oversample(out, code, int(c["min_per_class_train"]), rng) for code in codes}
     placeholders = ensure_eval_folders(out, codes)
     with open(out / "crops.csv", "w", newline="") as f:
@@ -332,6 +386,8 @@ def run(cfg: dict, notifier: Notifier | None) -> dict:
                            if r["split"] == s and r["cls"] == tax.reject).most_common()) for s in SPLITS}
     report.update({"classes": codes, "n_classes": len(codes), "counts": counts, "not_a_sign": nas,
                    "oversampled_train": {k: v for k, v in dups.items() if v}, "placeholders": placeholders,
+                   "own_sign_copies_train": own_copies,
+                   "kinds": {sp: dict(Counter(r["kind"] for r in rows if r["split"] == sp)) for sp in SPLITS},
                    "dropped_classes": dropped, "pad_ratio": float(c["pad_ratio"]),
                    "seconds": round(time.time() - t0)})
     write_json_atomic(out / "crops_report.json", report)
@@ -344,6 +400,8 @@ def run(cfg: dict, notifier: Notifier | None) -> dict:
                                                                                        key=lambda kv: kv[1])[:5]),
                   "not_a_sign (train)": ", ".join(f"{k}={v}" for k, v in list(nas["train"].items())[:12]),
                   "oversampled": ", ".join(f"{k}+{v}" for k, v in dups.items() if v) or "-",
+                  "where the train crops come from": ", ".join(f"{k}={v}" for k, v in report["kinds"]["train"].items()),
+                  "own test crops (our videos, kept aside)": report["kinds"]["test"].get("own", 0),
                   "placeholders (no val/test data)": json.dumps(placeholders) if placeholders else "-",
                   "time": fmt_dur(time.time() - t0)}
         t, h = kv_table(rows_t, "Classifier crops built")

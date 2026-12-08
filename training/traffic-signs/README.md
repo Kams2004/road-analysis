@@ -158,6 +158,27 @@ The work dir keeps detection and classification outputs apart:
 3. Run `./run.sh reset build_crops --purge && ./run.sh all`. Only the classifier is retrained, because the detector
    already finds any sign as `traffic_sign`. The new card carries the new `taxonomy_version`.
 
+### Own data (v2: the models are continued on VIASafe's own videos)
+
+Three sources read what the validators decided on the platform (`signs/data/own.py`); `config.yaml` enables them:
+
+| source | what | used for |
+|---|---|---|
+| `own_frames` | frames box-reviewed in Label Studio: boxes `traffic_sign` / `traffic_light`, no box = a false alarm of the detector on our cameras | detector (training copies of the frames with a sign: `repeat_positive_train`) |
+| `own_crops` | the crop of every reviewed detection: validated -> a sign whose class is in `work/data/own/labels.json` (checked by eye - the stored class is the old classifier's guess), rejected by a person -> `not_a_sign` | classifier |
+| `synthetic` | the kit's own sign drawings (`templates/`, drawn by `scripts/render_templates.py`) pasted on our frames and degraded like a dashcam crop (`signs/data/synth_signs.py`) | classifier: every class can be learned, also those with no real crop yet (90, 110, speed bump ...) |
+
+* **Export** (read-only on the platform): run `own_export.py` (database rows + objects of the `datasets` bucket)
+  inside the API container of each instance, then copy the result to `work/data/own/<instance>/`
+  (`frames.jsonl`, `frames/`, `crops.jsonl`, `crops/`).
+* **Split by video**, never by frame: a recording reviewed on two instances is one video; every frame and crop of
+  a video is in the same split. The synthetic crops are in train / val only: the test crops are real.
+* **Detector**: `detector.base: signs_det_v1.pt` (copy the detector in service to `work/weights/`) continues it
+  instead of starting from `yolov8n.pt`; the Open Images subset is reduced and only keeps it general.
+* **Figures on our own test videos** (`signs/evaluation/own_domain.py`, `evaluation.json` -> `own_videos`, the
+  final e-mail and both cards): signs named right, rejected objects still called a sign, signs found / false
+  boxes per 100 frames - for the new models and, with `calibrate.baseline`, for the ones in service.
+
 ## 4. What each stage does
 
 * **download**

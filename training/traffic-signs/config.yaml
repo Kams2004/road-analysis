@@ -59,7 +59,9 @@ sources:
     split_map: {train: train, validation: val, test: test}     # official splits are kept
     # Open Images display name -> detector class (taxonomy.yaml mappings.openimages_detector must agree)
     classes: {"Traffic sign": traffic_sign, "Stop sign": traffic_sign, "Traffic light": traffic_light}
-    max_images: {train: 9000, validation: 1200, test: 1500}   # positive images per official split (cap)
+    # v2: the detector is no longer trained from nothing but continued from the model in service on OUR frames
+    # (sources.own_frames); the public images are only there so that it does not forget signs in general
+    max_images: {train: 2500, validation: 350, test: 600}     # positive images per official split (cap)
     # hard-negative street images: contain one of these objects but NO sign/light/stop box -> empty labels
     negative_classes: ["Person", "Motorcycle", "Car", "Truck", "Bus", "Vehicle registration plate", "Billboard",
                        "Tree", "Street light"]
@@ -104,6 +106,30 @@ sources:
                              # 720x576 frames with the old model's box drawn in) -> skipped and reported
     split: {train: 0.70, val: 0.15, test: 0.15}
 
+  # ---- VIASafe's own data, exported read-only from the platform (signs/data/own.py, README "Own data")
+  own_frames:                # DETECTOR: frames box-reviewed in Label Studio (signs / lights; no box = false alarm)
+    enabled: true
+    type: own_frames
+    name: "VIASafe dashcam frames reviewed in Label Studio (Cameroon)"
+    license_note: "own data (VIASafe / CAMTRACK dashcams)"
+    own_dir: data/own
+    classes: {traffic_sign: traffic_sign, traffic_light: traffic_light}
+    repeat_positive_train: 4 # training copies of each of OUR frames with a sign (about 280 against 2,500 public)
+  own_crops:                 # CLASSIFIER: validated signs (class checked by eye: labels.json) + what people rejected
+    enabled: true
+    type: own_crops
+    name: "VIASafe validated / rejected sign detections (Cameroon)"
+    license_note: "own data (VIASafe / CAMTRACK dashcams)"
+    own_dir: data/own
+  synthetic:                 # CLASSIFIER: the kit's sign drawings degraded like our cameras (data/synth_signs.py)
+    enabled: true
+    type: synthetic
+    name: "Synthetic crops of the kit's own sign drawings on VIASafe frame backgrounds"
+    license_note: "own drawings (scripts/render_templates.py) on own frames"
+    templates_dir: templates
+    per_class_train: 700
+    per_class_val: 80        # test = real crops only
+
 download:
   chunk_mb: 8
   timeout_s: 60
@@ -121,10 +147,10 @@ convert:                     # detector dataset (Open Images -> YOLO)
   drop_image_if_all_boxes_tiny: true
 
 detector:
-  base: yolov8n.pt
+  base: signs_det_v1.pt      # continue from the detector in service (copy it to <work>/weights/); yolov8n.pt = from nothing
   imgsz: 960                 # signs are small - see README for the time cost
-  epochs: 60
-  patience: 20
+  epochs: 30
+  patience: 10
   batch: 4
   optimizer: auto
   cache: false
@@ -147,6 +173,8 @@ crops:
                              # (written to the classifier card as crop_pad_ratio)
   max_side: 256              # very large crops are shrunk for storage only (aspect kept; classifier resizes anyway)
   min_crop_px: 12            # boxes smaller than this (short side, px) are not used as crops
+  degrade_share: 0.5         # share of the sharp public train crops (GTSRB) stored blurred / shrunk like ours
+  own_repeat_train: 6        # training copies of each of OUR validated sign crops (tens per class at most)
   max_per_class_train: 1500  # cap per class (balanced training) ...
   min_per_class_train: 300   # ... and oversample (duplicated files, augmented at train time) up to this
   max_per_class_eval: 500    # cap per class in val / test
@@ -154,9 +182,10 @@ crops:
   openimages_light_max: 1500     # Open Images 'Traffic light' crops -> traffic_light
   not_a_sign:                # explicit background class of the classifier
     max_train: 3000          # total not_a_sign crops in train (val/test: max_per_class_eval)
-    share_objects: 0.45      # (a) crops of Open Images negative objects (people, motorcycles, plates, billboards...)
-    share_hard: 0.35         # (b) detector false positives on train/val images (IoU < hard_negative_iou with GT)
-    share_random: 0.20       # (c) random sign-sized street patches away from every GT box
+    share_own: 0.35          # (0) what OUR validators rejected: billboards, motorbikes, trees, people ...
+    share_objects: 0.20      # (a) crops of Open Images negative objects (people, motorcycles, plates, billboards...)
+    share_hard: 0.30         # (b) detector false positives on train/val images (IoU < hard_negative_iou with GT)
+    share_random: 0.15       # (c) random sign-sized street patches away from every GT box
     object_classes: ["Person", "Motorcycle", "Vehicle registration plate", "Billboard", "Tree", "Street light",
                      "Car", "Truck", "Bus"]
     object_max_area: 0.35    # skip object boxes covering more than this share of the image
@@ -170,9 +199,9 @@ crops:
 
 classifier:
   base: yolov8n-cls.pt
-  imgsz: 96                  # GTSRB crops are ~30-250 px
-  epochs: 40
-  patience: 10
+  imgsz: 96                  # GTSRB crops are ~30-250 px, ours 14-60 px
+  epochs: 50
+  patience: 12
   batch: 64
   hsv_h: 0.015
   hsv_s: 0.5
@@ -192,8 +221,10 @@ calibrate:
   det_conf_min: 0.05
   min_accept_support: 20     # global threshold support; per class: min_accept_support_class
   min_accept_support_class: 10   # fewer accepted test crops -> per-class auto_accept 1.0 (= always review)
+  # the models in service, run on OUR test videos for a before / after (optional: missing files are skipped)
+  baseline: {detector: /work/weights/signs_det_v2.pt, classifier: /work/weights/signs_cls_v2.pt, classifier_imgsz: 96}
   fp_ioa_min: 0.5            # a detector false positive is attributed to a negative object when >= this share of
                              # the predicted box lies inside that object's box (person, plate, tree, ...)
 
 package:
-  version: auto              # auto = next free vN in models_dir, or e.g. "v3"
+  version: v3                # auto = next free vN in models_dir, or e.g. "v3" (v1 = public data only, v2 = 26 Nov)

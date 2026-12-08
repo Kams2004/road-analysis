@@ -8,7 +8,7 @@ from signs.detection.train_detector import train_args
 
 def test_detector_train_args(cfg):
     a = train_args(cfg)
-    assert a["imgsz"] == 960 and a["epochs"] == 60 and a["patience"] == 20 and a["batch"] == 4
+    assert a["imgsz"] == 960 and a["epochs"] == 30 and a["patience"] == 10 and a["batch"] == 4
     assert a["workers"] == 4 and a["fliplr"] == 0.0 and a["flipud"] == 0.0
 
 

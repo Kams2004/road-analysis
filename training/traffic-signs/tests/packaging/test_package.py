@@ -46,12 +46,13 @@ def test_package_cards_install_and_versioning(cfg, notifier, monkeypatch):
     for c in (det, cls):
         assert list(c)[:12] == CARD_KEYS
         assert {"auto_accept", "auto_reject", "target_precision", "per_class"} <= set(c["thresholds"])
-        assert c["taxonomy_version"] == "1.0.0"
+        assert c["taxonomy_version"] == "1.1.0"
         assert all(d["license_note"] for d in c["datasets"])
     assert det["name"] == "signs_det" and det["classes"] == ["traffic_sign", "traffic_light"] and det["imgsz"] == 960
     assert det["thresholds"]["per_class"]["traffic_light"] == {"auto_accept": 0.7, "auto_reject": 0.06,
                                                                "support": 25, "precision": 0.97}
-    assert [d["name"] for d in det["datasets"]] == [cfg["sources"]["openimages"]["name"]]
+    assert [d["name"] for d in det["datasets"]] == [cfg["sources"]["openimages"]["name"],
+                                                    cfg["sources"]["own_frames"]["name"]]
     assert cls["name"] == "signs_cls" and cls["classes"] == CLS_NAMES and cls["imgsz"] == 96
     assert cls["crop_pad_ratio"] == 0.15
     t = cls["thresholds"]
