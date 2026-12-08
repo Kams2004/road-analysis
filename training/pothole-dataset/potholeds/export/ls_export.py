@@ -46,7 +46,7 @@ def parse_ls_json(tasks: list[dict], label=LABEL) -> tuple[dict[str, dict], dict
     "annotator": ...}}, stats). `label`: the class name, or the list of class names (index = YOLO id)."""
     names = _names(label)
     out, st = {}, {"tasks": len(tasks), "annotated": 0, "unannotated": 0, "boxes": 0, "other_labels": 0,
-                    "rotated_skipped": 0}
+                    "rotated_skipped": 0, "rotated": 0}
     for t in tasks:
         data = t.get("data", {})
         stem = data.get("stem") or stem_from_image_url(data.get("image", ""))
@@ -63,10 +63,12 @@ def parse_ls_json(tasks: list[dict], label=LABEL) -> tuple[dict[str, dict], dict
                     st["other_labels"] += 1
                     continue
                 try:
-                    b = ls_to_yolo(v)
+                    b = ls_to_yolo(v, r.get("original_width") or 0, r.get("original_height") or 0)
                 except ValueError:
                     st["rotated_skipped"] += 1
                     continue
+                if abs(float(v.get("rotation", 0) or 0)) > 0.5:
+                    st["rotated"] += 1
                 if b[2] > 0 and b[3] > 0:
                     boxes.append(b)
                     classes.append(names.index(hit[0]))
@@ -152,10 +154,12 @@ def known_frames(work: Path, det_type: str = LABEL) -> dict[str, dict]:
     """Frames an export may contain: the kit's video frames (pothole only, work/frames/frames.csv) + the
     platform frames pulled by `platform-pull` (work/platform/<type>/frames.csv, `path` relative to work)."""
     kit, plat = work / "frames" / "frames.csv", work / "platform" / det_type / "frames.csv"
+    server = work / "server_ls" / det_type / "frames.csv"         # `server-ls-pull`: the platform's Label Studio
     frames = {r["stem"]: r for r in read_csv(kit)} if det_type == LABEL and kit.exists() else {}
-    if plat.exists():
-        for r in read_csv(plat):
-            frames[r["stem"]] = r
+    for f in (plat, server):
+        if f.exists():
+            for r in read_csv(f):
+                frames[r["stem"]] = r
     return frames
 
 
@@ -177,7 +181,8 @@ def run(work: Path, src: Path, out: Path, *, by: str = "zone", seed: int = 42, r
     labels = {s: v for s, v in labels.items() if s in frames}
     if not labels:
         raise SystemExit(f"no annotated frame of {work / 'frames'} found in {src} ({st})")
-    split = assign_splits([(s, len(v["boxes"])) for s, v in labels.items()], ratios, seed, by)
+    split = assign_splits([(s, len(v["boxes"]), max(v.get("classes") or [0 if v["boxes"] else -1]))
+                           for s, v in labels.items()], ratios, seed, by)
     if out.exists():
         shutil.rmtree(out)
     for s in SPLITS:

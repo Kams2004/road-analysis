@@ -20,14 +20,25 @@ def yolo_to_ls(cx, cy, w, h) -> dict:
             "rotation": 0}
 
 
-def ls_to_yolo(v: dict) -> tuple[float, float, float, float]:
-    """Label Studio value (percent, top-left, rotation 0) -> clipped YOLO (cx, cy, w, h) in [0, 1]."""
-    if abs(float(v.get("rotation", 0) or 0)) > 0.5:
-        raise ValueError("rotated rectangles are not supported")
-    x0 = max(0.0, float(v["x"]) / 100.0)
-    y0 = max(0.0, float(v["y"]) / 100.0)
-    x1 = min(1.0, (float(v["x"]) + float(v["width"])) / 100.0)
-    y1 = min(1.0, (float(v["y"]) + float(v["height"])) / 100.0)
+def ls_to_yolo(v: dict, img_w: float = 0, img_h: float = 0) -> tuple[float, float, float, float]:
+    """Label Studio value (percent, top-left) -> clipped YOLO (cx, cy, w, h) in [0, 1]. A rotated rectangle
+    (Label Studio turns it clockwise around its top-left corner) becomes the upright box that encloses it;
+    that needs the image size (`original_width` / `original_height` of the result) - ValueError without it."""
+    x, y, w, h = (float(v[k]) for k in ("x", "y", "width", "height"))
+    rot = float(v.get("rotation", 0) or 0)
+    if abs(rot) > 0.5:
+        if img_w <= 0 or img_h <= 0:
+            raise ValueError("rotated rectangle without the image size")
+        import math
+        c, s = math.cos(math.radians(rot)), math.sin(math.radians(rot))
+        pw, ph = w * img_w / 100.0, h * img_h / 100.0
+        xs, ys = [], []
+        for dx, dy in ((0, 0), (pw, 0), (0, ph), (pw, ph)):
+            xs.append(x + (dx * c - dy * s) * 100.0 / img_w)
+            ys.append(y + (dx * s + dy * c) * 100.0 / img_h)
+        x, y, w, h = min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)
+    x0, y0 = max(0.0, x / 100.0), max(0.0, y / 100.0)
+    x1, y1 = min(1.0, (x + w) / 100.0), min(1.0, (y + h) / 100.0)
     return ((x0 + x1) / 2, (y0 + y1) / 2, max(0.0, x1 - x0), max(0.0, y1 - y0))
 
 

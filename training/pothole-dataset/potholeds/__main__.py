@@ -88,6 +88,14 @@ def parser() -> argparse.ArgumentParser:
     x.add_argument("--api-key", default=None, help="platform: API client key (X-API-Key)")
     x.add_argument("--type", default="pothole", help="detection type: pothole = kit frames + platform frames; "
                                                      "other types = platform frames only (classes.txt of the pull)")
+    x.add_argument("--classes", default=None, help="class names in YOLO id order, comma-separated "
+                                                   "(e.g. pothole,degraded_road) - overrides the default")
+
+    sl = sub.add_parser("server-ls-pull", help="download the annotated frames of the platform's Label Studio "
+                                               "project (its JSON export) for `export`")
+    sl.add_argument("ls_export", help="JSON export of the project (VIASafe – <type>)")
+    sl.add_argument("--type", default="pothole")
+    sl.add_argument("--workers", type=int, default=8)
 
     pl = sub.add_parser("platform", help="pull validated/rejected pothole crops from the VIASafe API")
     pl.add_argument("url", help="API base URL, e.g. http://localhost:8080")
@@ -234,6 +242,11 @@ def main(argv: list[str] | None = None) -> int:
 
         print(json.dumps(run(work, _models(a)), indent=1))
         return 0
+    if a.cmd == "server-ls-pull":
+        from .export import server_ls
+        print(json.dumps(server_ls.pull(Path(a.ls_export), work, a.type, a.workers), indent=1))
+        return 0
+
     if a.cmd == "export":
         from .export import ls_export
 
@@ -243,6 +256,8 @@ def main(argv: list[str] | None = None) -> int:
         cfile = work / "platform" / a.type / "classes.txt"
         classes = ([c for c in cfile.read_text().splitlines() if c.strip()] if cfile.exists() and a.type != "pothole"
                    else ["pothole"])
+        if a.classes:
+            classes = [c.strip() for c in a.classes.split(",") if c.strip()]
         if a.from_prelabel:
             st = ls_export.from_prelabel(work, out, by=a.by, seed=a.seed, ratios=ratios)
         elif a.ls_export:
