@@ -7,6 +7,11 @@
 #   ./run.sh all                   run / resume the whole pipeline in the background (detached)
 #   ./run.sh <stage>               one stage in the background (download, verify_convert, train_detector,
 #                                  build_crops, train_classifier, train_severity, evaluate_calibrate, package)
+#   ./run.sh v3 | v3-smoke         detector v3 (pothole + degraded_road) on /work/data/v3, e-mail follow-up
+#   ./run.sh cls2 | cls2-smoke     crop classifier v2 (pothole / degraded_road / not_pothole) on /work/cls_v2/data,
+#                                  e-mail follow-up; cls2-build = cut the crops, cls2-eval = score the production classifier
+#   ./run.sh pv-trial | pv-trial-smoke   parked vehicles: trial of a picture classifier (real / moving / off-road) on the
+#                                  reviewed detections in /work/pv, whole videos held out; nothing is installed
 #   ./run.sh status | logs | stop | reset <stage> [--purge] | preflight | smoke | test | shell
 #   ./run.sh predict /work/<path> --det /work/models/pothole_det_v1.pt --cls /work/models/pothole_cls_v1.pt
 # Env: WORK_DIR (./work), CPUS (6), MEM (12g), SHM (2g), FG=1 (foreground), BUILD_NET=host (build only)
@@ -74,6 +79,27 @@ case "$cmd" in
   build)       build ;;
   all|download|verify_convert|verify-convert|train_detector|train-detector|build_crops|build-crops|train_classifier|train-classifier|train_severity|train-severity|evaluate_calibrate|evaluate-calibrate|package)
                run_detached "$cmd" "$@" ;;
+  v3)          run_detached python /project/scripts/train_v3_server.py "$@" ;;   # detector v3, e-mail follow-up
+  v3-smoke)    run_detached python /project/scripts/train_v3_server.py --out /work/v3-smoke --epochs 1 \
+                 --fraction 0.02 --imgsz 320 --no-compare --tag "v3 SMOKE TEST" "$@" ;;
+  det4-build)  run_fg python /project/scripts/build_det_v4.py "$@" ;;              # dataset v3 + reviewed frames
+  det4-eval)   run_fg python /project/scripts/eval_det_v4.py "$@" ;;               # detectors on held-out reviews
+  det4)        run_detached python /project/scripts/train_v3_server.py --data /work/det_v4/data/data.yaml \
+                 --base /work/v3/train/weights/best.pt --out /work/det_v4/run --epochs 25 --patience 8 --lr0 0.001 \
+                 --tag v4 --title "Pothole detector v4" "$@" ;;                    # fine-tune of v3, e-mail follow-up
+  det4-smoke)  run_detached python /project/scripts/train_v3_server.py --data /work/det_v4/data/data.yaml \
+                 --base /work/v3/train/weights/best.pt --out /work/det_v4/run-smoke --epochs 1 --fraction 0.02 \
+                 --imgsz 320 --no-compare --tag "v4 SMOKE TEST" --title "Pothole detector v4" "$@" ;;
+  cls2)        run_detached python /project/scripts/train_cls_v2_server.py "$@" ;;   # crop classifier v2, e-mail follow-up
+  cls2-smoke)  run_detached python /project/scripts/train_cls_v2_server.py --out /work/cls_v2/run-smoke --epochs 1 \
+                 --fraction 0.05 --tag "classifier v2 SMOKE TEST" "$@" ;;   # with the final comparison: whole chain
+  cls2-build)  run_fg python /project/scripts/build_cls_v2.py "$@" ;;               # crops from frames + decisions
+  pv-trial)    run_detached python /project/scripts/train_pv_cls_trial.py "$@" ;;   # parked vehicles: picture classifier
+                                                                                    # trial on /work/pv (held-out videos, e-mails)
+  pv-trial-smoke) run_fg python /project/scripts/train_pv_cls_trial.py --out /work/pv/trial-smoke --limit 150 --folds 2 \
+                 --epochs 1 --no-mail "$@" ;;
+  cls2-score)  run_fg python /project/scripts/score_reviews.py "$@" ;;              # P(road damage) of reviewed detections
+  cls2-eval)   run_fg python /project/scripts/train_cls_v2_server.py --eval-only "$@" ;;   # production classifier on the test boxes
   status|reset|notify-test) run_fg "$cmd" "$@" ;;
   preflight)   host_info; run_fg python -c "from pothole.pipeline import preflight; from pothole.common import load_config; preflight(load_config(), None); print('preflight OK')" ;;
   smoke)       export MEM="${MEM_SMOKE:-3g}" CPUS="${CPUS_SMOKE:-4}" SHM=512m; run_fg smoke "$@" ;;
@@ -82,5 +108,5 @@ case "$cmd" in
   shell)       need_env; ensure_image; dc run --rm pothole shell ;;
   logs)        if exists; then docker logs -f --tail 200 "$NAME"; else tail -n 200 -F "$WORK_DIR/logs/pipeline.log"; fi ;;
   stop)        if running; then docker stop -t 60 "$NAME"; else echo "$NAME is not running"; fi ;;
-  *)           sed -n '2,13p' "$0" ;;
+  *)           sed -n '2,15p' "$0" ;;
 esac
